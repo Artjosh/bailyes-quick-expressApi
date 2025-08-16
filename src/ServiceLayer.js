@@ -14,9 +14,17 @@ module.exports = class ServiceLayer {
     const msg_txt =
       msg?.message?.conversation || msg?.message?.extendedTextMessage?.text;
     const msg_destinatary = msg?.key?.remoteJid;
+    // Early ignore for groups for extra safety
+    if (msg_destinatary?.endsWith("@g.us")) {
+      return;
+    }
     if (sock && msg_txt && msg_destinatary) {
       console.log("replying to", msg_destinatary);
-      await sock.readMessages([msg.key]);
+      try {
+        await sock.readMessages([msg.key]);
+      } catch (e) {
+        console.log("readMessages failed:", e?.message || e);
+      }
       this.analyseMessage(sock, msg_txt, msg_destinatary);
     }
   }

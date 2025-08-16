@@ -11,6 +11,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import MAIN_LOGGER from "@whiskeysockets/baileys/lib/Utils/logger";
 import NodeCache from "node-cache";
+import express from "express";
 
 const logger = MAIN_LOGGER.child({});
 logger.level = "info";
@@ -27,6 +28,8 @@ store?.readFromFile("./baileys_store_multi.json");
 setInterval(() => {
   store?.writeToFile("./baileys_store_multi.json");
 }, 10_000);
+
+let activeSock: ReturnType<typeof makeWASocket> | undefined;
 
 // start a connection
 const startSock = async () => {
@@ -54,6 +57,7 @@ const startSock = async () => {
   });
 
   store?.bind(sock.ev);
+  activeSock = sock;
 
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect } = update
@@ -86,6 +90,12 @@ const startSock = async () => {
 
     if (upsert.type === "notify") {
       for (const msg of upsert.messages) {
+        // Ignore group messages to avoid processing & replying in groups
+        const jid = msg.key?.remoteJid;
+        if (jid && jid.endsWith('@g.us')) {
+          console.log('ignored group:', jid)
+          continue;
+        }
         try {
           const { default: ServiceLayer } = await import(
             "./ServiceLayer.js"
@@ -115,3 +125,31 @@ async function getMessage(
 }
 
 startSock();
+
+// --- REST API ---
+const app = express();
+app.use(express.json());
+
+app.post('/send', async (req, res) => {
+  try {
+    const { numero, nome, mensagem } = req.body || {};
+    if (!numero || !nome || !mensagem) {
+      return res.status(400).json({ error: 'Campos obrigatórios: numero, nome, mensagem' });
+    }
+    if (!activeSock) {
+      return res.status(503).json({ error: 'Socket não inicializado' });
+    }
+    const jid = `${String(numero).replace(/\D/g, '')}@s.whatsapp.net`;
+    const body = `${nome}: ${mensagem}`;
+    await activeSock.sendMessage(jid, { text: body });
+    return res.json({ ok: true });
+  } catch (e: any) {
+    console.log('REST /send error:', e?.message || e);
+    return res.status(500).json({ error: 'Falha ao enviar mensagem' });
+  }
+});
+
+const PORT = Number(process.env.PORT || 3000);
+app.listen(PORT, () => {
+  console.log(`REST API escutando em http://0.0.0.0:${PORT}`);
+});
