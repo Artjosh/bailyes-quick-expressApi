@@ -14,7 +14,13 @@
   "dependencies": {
     "@adiwajshing/keyed-db": "0.2.4",
     "@types/express": "4.17.21",
+    "@types/node": "^20.11.0",
     "@whiskeysockets/baileys": "6.5.0",
+    "bull": "^4.12.2",
+    "@types/bull": "^4.10.0",
+    "@bull-board/express": "^5.10.2",
+    "@bull-board/api": "^5.10.2",
+    "@bull-board/ui": "^5.10.2",
     "express": "^4.19.2",
     "link-preview-js": "3.0.5",
     "qrcode-terminal": "0.12.0",
