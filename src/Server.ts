@@ -1,9 +1,12 @@
+// import * as crypto from 'crypto';
+// // @ts-ignore
+// global.crypto = crypto;
+
 import { Boom } from "@hapi/boom";
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
-  makeInMemoryStore,
   proto,
   useMultiFileAuthState,
   WAMessageContent,
@@ -11,6 +14,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import MAIN_LOGGER from "@whiskeysockets/baileys/lib/Utils/logger";
 import NodeCache from "node-cache";
+import qrcode from "qrcode-terminal";
 import express from "express";
 import Queue from "bull";
 import { Job } from "bull";
@@ -25,14 +29,12 @@ logger.level = "info";
 // keep this out of the socket itself, so as to prevent a message decryption/encryption loop across socket restarts
 const msgRetryCounterCache = new NodeCache();
 
-// the store maintains the data of the WA connection in memory
-// can be written out to a file & read from it
-const store = makeInMemoryStore({ logger });
-store?.readFromFile("./baileys_store_multi.json");
-// save every 10s
-setInterval(() => {
-  store?.writeToFile("./baileys_store_multi.json");
-}, 10_000);
+// Store removed for stability
+// const store = makeInMemoryStore({ logger });
+// store?.readFromFile("./baileys_store_multi.json");
+// setInterval(() => {
+//   store?.writeToFile("./baileys_store_multi.json");
+// }, 10_000);
 
 let activeSock: ReturnType<typeof makeWASocket> | undefined;
 
@@ -61,11 +63,14 @@ const startSock = async () => {
     getMessage,
   });
 
-  store?.bind(sock.ev);
+  // store?.bind(sock.ev);
   activeSock = sock;
 
   sock.ev.on('connection.update', (update) => {
-    const { connection, lastDisconnect } = update
+    const { connection, lastDisconnect, qr } = update
+    if (qr) {
+      qrcode.generate(qr, { small: true });
+    }
     if (connection === 'close') {
       const shouldReconnect = (lastDisconnect.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut
       console.log('connection closed due to ', lastDisconnect.error, ', reconnecting ', shouldReconnect)
@@ -120,10 +125,10 @@ const startSock = async () => {
 async function getMessage(
   key: WAMessageKey
 ): Promise<WAMessageContent | undefined> {
-  if (store) {
-    const msg = await store.loadMessage(key.remoteJid!, key.id!);
-    return msg?.message || undefined;
-  }
+  // if (store) {
+  //   const msg = await store.loadMessage(key.remoteJid!, key.id!);
+  //   return msg?.message || undefined;
+  // }
 
   // only if store is present
   return proto.Message.fromObject({});
@@ -160,17 +165,17 @@ const messageQueue = new Queue<MessageJobData>('WhatsApp messages', {
 // Worker para processar mensagens
 messageQueue.process('send-message', 80, async (job: Job<MessageJobData>) => {
   const { jid, body, sender } = job.data;
-  
+
   if (!activeSock) {
     throw new Error('WhatsApp socket não inicializado');
   }
-  
+
   job.progress(25);
-  
+
   try {
     await activeSock.sendMessage(jid, { text: body });
     job.progress(100);
-    
+
     console.log(`✅ Mensagem enviada para ${jid} de ${sender}`);
     return { success: true, sentAt: new Date().toISOString() };
   } catch (error: any) {
@@ -214,10 +219,10 @@ app.post('/send', async (req, res) => {
     if (!numero || !nome || !mensagem) {
       return res.status(400).json({ error: 'Campos obrigatórios: numero, nome, mensagem' });
     }
-    
+
     const jid = `${String(numero).replace(/\D/g, '')}@s.whatsapp.net`;
     const body = `${nome}: ${mensagem}`;
-    
+
     // Adiciona job na fila em vez de enviar diretamente
     const job = await messageQueue.add('send-message', {
       jid,
@@ -228,12 +233,12 @@ app.post('/send', async (req, res) => {
       priority: 1,
       delay: 0
     });
-    
+
     const waiting = await messageQueue.getWaiting();
     const active = await messageQueue.getActive();
-    
-    return res.json({ 
-      ok: true, 
+
+    return res.json({
+      ok: true,
       jobId: job.id,
       queueStatus: {
         waiting: waiting.length,
@@ -256,7 +261,7 @@ app.get('/queue/status', async (req, res) => {
       messageQueue.getCompleted(),
       messageQueue.getFailed()
     ]);
-    
+
     return res.json({
       queue: {
         waiting: waiting.length,

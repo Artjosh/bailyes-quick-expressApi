@@ -20,6 +20,9 @@ services:
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+    volumes:
+      - ./baileys_auth_info:/build/baileys_auth_info
+      - ./baileys_auth_info:/build/baileys_auth_info
 
 volumes:
   redis_data:
